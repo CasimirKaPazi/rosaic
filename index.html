@@ -327,7 +327,7 @@
       </div>
 
       <div class="group" data-key="state">
-        <div class="label"><span class="lt">Seed, state &amp; export <span class="help" tabindex="0" data-tip="<b>Seed</b>: load your own image as the seed that gets folded, or go back to the <b>generated</b> one. <b>Seed re-inject</b> blends a little of the seed back into every layer each step while <b>Play</b> runs, so the original detail never fully washes out. If the image is a PNG saved by Rosaic, its settings are also read into the state box &mdash; press <b>Apply loaded</b> to use them.<br><br><b>Copy state</b> captures every layer, frame, colour &amp; slider as text you can save or share. Edit the numbers (e.g. a frame&rsquo;s <code>o / u / v</code>) and <b>Apply</b> to set them by hand.<br><br><b>Save PNG</b> downloads the current Mosaic panel at the output resolution, with the settings stored inside the file (<code>it</code> = iterations at save time, for reference only). The saved settings don&rsquo;t include the seed image or the evolved state, so applying them restarts from the seed. <b>Save Rosaic</b> downloads the whole tool as a single HTML file that runs offline in any browser.">?</span></span></div>
+        <div class="label"><span class="lt">Seed, state &amp; export <span class="help" tabindex="0" data-tip="<b>Seed</b>: load your own image as the seed that gets folded, or go back to the <b>generated</b> one. <b>Seed re-inject</b> blends a little of the seed back into every layer each step while <b>Play</b> runs, so the original detail never fully washes out. If the image is a PNG saved by Rosaic, its settings are also read into the state box &mdash; press <b>Apply loaded</b> to use them.<br><br><b>Copy state</b> captures every layer, frame, colour &amp; slider as text you can save or share. Edit the numbers (e.g. a frame&rsquo;s <code>o / u / v</code>) and <b>Apply</b> to set them by hand. <b>Copy link</b> puts the same settings into a web link: opening it starts Rosaic with them (the seed image is not included).<br><br><b>Save PNG</b> downloads the current Mosaic panel at the output resolution, with the settings stored inside the file (<code>it</code> = iterations at save time, for reference only). The saved settings don&rsquo;t include the seed image or the evolved state, so applying them restarts from the seed. <b>Save Rosaic</b> downloads the whole tool as a single HTML file that runs offline in any browser.">?</span></span></div>
         <div class="label"><span class="lt sublabel">seed image</span></div>
         <div class="btns">
           <label class="file" for="fileInp">Load image</label>
@@ -342,6 +342,7 @@
         <div class="btns">
           <button id="copyState">Copy state</button>
           <button id="applyState">Apply</button>
+          <button id="copyLink" class="wide">Copy link</button>
         </div>
         <div class="label"><span class="lt sublabel">export</span></div>
         <div class="btns">
@@ -1662,7 +1663,8 @@ copyState.addEventListener("click", ()=>{
   copyState.textContent="Copied"; setTimeout(()=>copyState.textContent="Copy state",900);
 });
 applyStateBtn.addEventListener("click", ()=>{
-  let obj; try{ obj=JSON.parse(stateBox.value); }
+  let obj; const t=stateBox.value.trim(), hi=t.indexOf("#s=");
+  try{ obj = hi>=0 ? stateFromHash(t.slice(hi)) : JSON.parse(t); if(!obj) throw 0; }
   catch(e){ applyStateBtn.textContent="Bad text"; setTimeout(()=>applyStateBtn.textContent="Apply",1100); return; }
   applyStateBtn.classList.remove("on"); applyStateBtn.textContent="Apply";
   applyState(obj);
@@ -1925,8 +1927,47 @@ document.querySelectorAll(".evo.var").forEach(f=>{
 { const ex=document.getElementById("explain");
   try{ if(localStorage.getItem("rosaic.explain")==="closed") ex.open=false; }catch(e){}
   ex.addEventListener("toggle",()=>{ try{ localStorage.setItem("rosaic.explain", ex.open?"open":"closed"); }catch(e){} }); }
+/* ---- settings in a link -------------------------------------------
+   The state string travels after "#s=" as base64url (UTF-8 JSON). The part after
+   "#" never reaches the server, so this works on any static host. Opened from a
+   local file or inside a viewer that does not pass the link on, the link points
+   to the public copy instead. */
+const PUBLIC_URL="https://casimirkapazi.github.io/rosaic/";
+function encodeState(obj){
+  const bytes=new TextEncoder().encode(JSON.stringify(obj)); let bin="";
+  for(const b of bytes) bin+=String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function decodeState(str){
+  const b64=str.replace(/-/g,"+").replace(/_/g,"/")+"===".slice((str.length+3)%4);
+  const bin=atob(b64), bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+function linkBase(){
+  const h=location.hostname||"";
+  if(/^https?:$/.test(location.protocol) && !/claude\.ai$|claudeusercontent\.com$/.test(h)) return location.href.split("#")[0];
+  return PUBLIC_URL;
+}
+const copyLinkBtn=document.getElementById("copyLink");
+copyLinkBtn.addEventListener("click", ()=>{
+  const url=linkBase()+"#s="+encodeState(serializeState());
+  stateBox.value=url;                                     // also visible, to copy by hand if the clipboard is blocked
+  applyStateBtn.classList.remove("on"); applyStateBtn.textContent="Apply";
+  const ok=()=>flash(copyLinkBtn,"Link copied"), fail=()=>{ stateBox.select(); flash(copyLinkBtn,"Copy from the box",1600); };
+  if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(ok,fail); else fail();
+});
+/* a link pasted into the state box works with Apply as well (see the Apply handler) */
+function stateFromHash(h){
+  const m=/^#s=([A-Za-z0-9_-]+)/.exec(h||""); if(!m) return null;
+  try{ return decodeState(m[1]); }catch(e){ return null; }
+}
+function applyHash(){ const st=stateFromHash(location.hash); if(st){ setPlaying(false); applyState(st); } }
+window.addEventListener("hashchange", applyHash);
+
 syncModeUI();
 renderLayerList();
+applyHash();
 requestAnimationFrame(loop);
 </script>
 </body>
